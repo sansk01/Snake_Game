@@ -255,6 +255,8 @@ async function startCamera() {
         video.srcObject = stream;
 
         document.getElementById("cameraStatus").textContent = "Connected ✅";
+        document.getElementById("handStatus").textContent = "Waiting...";
+        document.getElementById("gestureDirection").textContent = "Ready";
 
     }
 

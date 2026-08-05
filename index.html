@@ -32,28 +32,39 @@
 
         <h2>📷 Camera</h2>
 
-        <video
-            id="webcam"
-            autoplay
-            playsinline>
-        </video>
+        <div class="camera-wrapper">
 
-        <div class="camera-info">
+            <video
+                id="webcam"
+                autoplay
+                 playsinline>
+            </video>
 
-            <p>Status:
-                <span id="cameraStatus">
-                    Waiting...
-                </span>
-            </p>
-
-            <p>Mode:
-                <span id="mode">
-                    Keyboard
-                </span>
-            </p>
+            <canvas id="handCanvas"></canvas>
 
         </div>
 
+        <div class="camera-info">
+
+            <h3>AI Status</h3>
+
+            <p>📷 Camera:
+                <span id="cameraStatus">Waiting...</span>
+            </p>
+
+            <p>🖐 Hand:
+                <span id="handStatus">Not Detected</span>
+            </p>
+
+            <p>🎮 Mode:
+                <span id="mode">Keyboard</span>
+            </p>
+
+            <p>➡ Direction:
+                <span id="gestureDirection">None</span>
+            </p>
+
+        </div>
     </aside>
 
 </main>
