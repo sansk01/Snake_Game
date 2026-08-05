@@ -239,3 +239,33 @@ function gameLoop() {
 }
 generateFood();
 setInterval(gameLoop, gameSpeed);
+
+async function startCamera() {
+
+    try {
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+
+            video: true
+
+        });
+
+        const video = document.getElementById("webcam");
+
+        video.srcObject = stream;
+
+        document.getElementById("cameraStatus").textContent = "Connected ✅";
+
+    }
+
+    catch(error){
+
+        console.log(error);
+
+        document.getElementById("cameraStatus").textContent = "Camera Denied ❌";
+
+    }
+
+}
+
+startCamera();
