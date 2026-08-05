@@ -2,6 +2,8 @@ const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
 const box = 30;
+const columns = canvas.width / box;
+const rows = canvas.height / box;
 const gameSpeed = 200;
 
 
@@ -12,8 +14,8 @@ let snake = [
 let direction = "RIGHT";
 
 let food = {
-    x: Math.floor(Math.random() * 20) * box,
-    y: Math.floor(Math.random() * 20) * box
+    x: Math.floor(Math.random() * columns),
+    y: Math.floor(Math.random() * rows)
 };
 
 let score = 0;
@@ -106,11 +108,10 @@ function generateFood() {
         validPosition = true;
 
         food = {
-            x: Math.floor(Math.random() * 20) * box,
-            y: Math.floor(Math.random() * 20) * box
+            x: Math.floor(Math.random() * columns)*box,
+            y: Math.floor(Math.random() * rows)*box
         };
 
-        // Check if food is inside the snake
         for (let i = 0; i < snake.length; i++) {
 
             if (
@@ -147,7 +148,7 @@ function restartGame() {
 
 function checkSelfCollision(head) {
 
-    // Start from index 1 because index 0 is the current head
+   
     for (let i = 1; i < snake.length; i++) {
 
         if (

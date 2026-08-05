@@ -3,35 +3,80 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nokia Snake</title>
+    <title>SnakeAI</title>
+
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-    <h1>🐍 Nokia Snake</h1>
+<header>
 
-    <div class="game-container">
+    <h1>🐍 SnakeAI</h1>
 
-    <div class="score-board">
-        <div>
-         Score:
-            <span id="score">0</span>
+    <p>Classic Nokia Snake with AI Hand Gesture Control</p>
+
+</header>
+
+<main class="main-container">
+
+    <section class="game-section">
+
+        <canvas id="gameCanvas"
+                width="900"
+                height="700">
+        </canvas>
+
+    </section>
+
+    <aside class="camera-section">
+
+        <h2>📷 Camera</h2>
+
+        <video
+            id="webcam"
+            autoplay
+            playsinline>
+        </video>
+
+        <div class="camera-info">
+
+            <p>Status:
+                <span id="cameraStatus">
+                    Waiting...
+                </span>
+            </p>
+
+            <p>Mode:
+                <span id="mode">
+                    Keyboard
+                </span>
+            </p>
+
         </div>
 
-     <div>
-            High Score:
-            <span id="highScore">0</span>
-     </div>
-    </div>
-        <canvas id="gameCanvas" width="600" height="600"></canvas>
+    </aside>
 
-        <button id="restartBtn">
-            Restart
-        </button>
+</main>
 
+<footer>
+
+    <div>
+        🏆 Score:
+        <span id="score">0</span>
     </div>
 
-    <script src="script.js"></script>
+    <div>
+        ⭐ High Score:
+        <span id="highScore">0</span>
+    </div>
+
+    <button id="restartBtn">
+        🔄 Restart
+    </button>
+
+</footer>
+
+<script src="script.js"></script>
 
 </body>
 </html>
