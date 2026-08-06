@@ -1,3 +1,9 @@
+import {
+    FilesetResolver,
+    HandLandmarker
+} from "@mediapipe/tasks-vision";
+let handLandmarker;
+
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
@@ -146,9 +152,7 @@ function restartGame() {
 
 }
 
-function checkSelfCollision(head) {
-
-   
+function checkSelfCollision(head) {  
     for (let i = 1; i < snake.length; i++) {
 
         if (
@@ -171,7 +175,6 @@ function moveSnake() {
     if (direction === "LEFT") headX -= box;
     if (direction === "UP") headY -= box;
     if (direction === "DOWN") headY += box;
-
     if (
         headX < 0 ||
         headY < 0 ||
@@ -204,19 +207,14 @@ function moveSnake() {
 
             localStorage.setItem("highScore", highScore);
 
-            document.getElementById("highScore").textContent = highScore;
-
+           document.getElementById("highScore").textContent = highScore;
         }
-
         generateFood();
 
     } else {
-
         snake.pop();
-
     }
 }
-
 function gameLoop() {
 
     if (gameOver) {
@@ -253,6 +251,11 @@ async function startCamera() {
         const video = document.getElementById("webcam");
 
         video.srcObject = stream;
+        video.onloadeddata = () => {
+
+            testCanvas();
+
+        };
 
         document.getElementById("cameraStatus").textContent = "Connected ✅";
         document.getElementById("handStatus").textContent = "Waiting...";
@@ -271,3 +274,48 @@ async function startCamera() {
 }
 
 startCamera();
+const video = document.getElementById("webcam");
+const handCanvas = document.getElementById("handCanvas");
+const handCtx = handCanvas.getContext("2d");
+
+video.addEventListener("loadedmetadata", () => {
+
+    handCanvas.width = video.videoWidth;
+    handCanvas.height = video.videoHeight;
+
+});
+
+function testCanvas() {
+
+    handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+    handCtx.beginPath();
+
+    handCtx.arc(100, 100, 15, 0, Math.PI * 2);
+
+    handCtx.fillStyle = "red";
+
+    handCtx.fill();
+
+}
+async function initializeHandLandmarker() {
+    const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm"
+    );
+    handLandmarker = await HandLandmarker.createFromOptions(
+        vision,
+        {
+            baseOptions: {
+                modelAssetPath:
+                "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+            },
+            runningMode: "VIDEO",
+
+            numHands: 1
+        }
+    );
+
+    console.log("✅ Hand Landmarker Loaded");
+}
+
+initializeHandLandmarker();
