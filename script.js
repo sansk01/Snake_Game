@@ -1,8 +1,10 @@
 import {
     FilesetResolver,
-    HandLandmarker
+    HandLandmarker,
+    DrawingUtils
 } from "@mediapipe/tasks-vision";
 let handLandmarker;
+let drawingUtils
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
@@ -134,7 +136,6 @@ function generateFood() {
 
 }
 
-
 function restartGame() {
 
     snake = [
@@ -151,7 +152,6 @@ function restartGame() {
     generateFood();
 
 }
-
 function checkSelfCollision(head) {  
     for (let i = 1; i < snake.length; i++) {
 
@@ -314,8 +314,66 @@ async function initializeHandLandmarker() {
             numHands: 1
         }
     );
+    drawingUtils = new DrawingUtils(handCtx);
 
     console.log("✅ Hand Landmarker Loaded");
+
+    detectHands();
 }
 
 initializeHandLandmarker();
+
+async function detectHands() {
+
+    if (!handLandmarker) {
+        requestAnimationFrame(detectHands);
+        return;
+    }
+
+    const results = handLandmarker.detectForVideo(
+        video,
+        performance.now()
+    );
+
+    handCtx.clearRect(
+        0,
+        0,
+        handCanvas.width,
+        handCanvas.height
+    );
+
+    if (results.landmarks.length > 0) {
+
+    document.getElementById("handStatus").textContent = "Detected ✅";
+    document.getElementById("mode").textContent = "Gesture";
+
+    for (const landmarks of results.landmarks) {
+
+        drawingUtils.drawConnectors(
+            landmarks,
+            HandLandmarker.HAND_CONNECTIONS,
+            {
+                color: "#00FF66",
+                lineWidth: 4
+            }
+        );
+
+        drawingUtils.drawLandmarks(
+            landmarks,
+            {
+                color: "#FF0000",
+                radius: 5
+            }
+        );
+    }
+
+} else {
+
+    document.getElementById("handStatus").textContent = "Not Detected";
+    document.getElementById("mode").textContent = "Keyboard";
+
+}
+
+    requestAnimationFrame(detectHands);
+
+}
