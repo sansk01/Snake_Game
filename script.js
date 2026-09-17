@@ -262,11 +262,6 @@ function applyFingerMovement() {
 
     const movementThreshold = 0.018;
 
-
-    // ==================================
-    // HORIZONTAL MOVEMENT
-    // ==================================
-
     if (
         Math.abs(fingerMovementX) >
         movementThreshold &&
@@ -293,19 +288,11 @@ function applyFingerMovement() {
         ).textContent =
             direction;
 
-
-        // IMPORTANT:
-        // Completely clear the movement
         fingerMovementX = 0;
         fingerMovementY = 0;
 
         return;
     }
-
-
-    // ==================================
-    // VERTICAL MOVEMENT
-    // ==================================
 
     if (
         Math.abs(fingerMovementY) >
@@ -333,8 +320,6 @@ function applyFingerMovement() {
         ).textContent =
             direction;
 
-
-        // Clear movement
         fingerMovementX = 0;
         fingerMovementY = 0;
     }
