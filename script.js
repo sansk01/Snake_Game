@@ -4,131 +4,186 @@ import {
     DrawingUtils
 } from "@mediapipe/tasks-vision";
 
-let handLandmarker;
-let drawingUtils;
-
-let lastFingerX = null;
-let lastFingerY = null;
-
-let smoothFingerX = null;
-let smoothFingerY = null;
-
-let fingerMovementX = 0;
-let fingerMovementY = 0;
-
+const MEDIAPIPE_WASM_URL =
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.1/wasm";
+const HAND_MODEL_URL =
+    "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
+const video = document.getElementById("webcam");
+const handCanvas = document.getElementById("handCanvas");
+const handCtx = handCanvas.getContext("2d");
+
+const scoreEl = document.getElementById("score");
+const highScoreEl = document.getElementById("highScore");
+const cameraStatusEl = document.getElementById("cameraStatus");
+const handStatusEl = document.getElementById("handStatus");
+const modeEl = document.getElementById("mode");
+const gestureDirectionEl = document.getElementById("gestureDirection");
+const restartBtn = document.getElementById("restartBtn");
+
 const box = 30;
-const columns = canvas.width / box;
-const rows = canvas.height / box;
-
+const columns = Math.floor(canvas.width / box);
+const rows = Math.floor(canvas.height / box);
+const boardWidth = columns * box;
+const boardHeight = rows * box;
 const gameSpeed = 150;
-let snake = [
-    { x: 10 * box, y: 10 * box }
-];
 
-let direction = "RIGHT";
-let food = {
-    x: 0,
-    y: 0
+const OPPOSITE_DIRECTION = {
+    UP: "DOWN",
+    DOWN: "UP",
+    LEFT: "RIGHT",
+    RIGHT: "LEFT"
 };
 
+let handLandmarker = null;
+let drawingUtils = null;
+let cameraReady = false;
+let aiReady = false;
+let detectionLoopRunning = false;
+let handDetected = false;
 
+let anchorFingerX = null;
+let anchorFingerY = null;
+let smoothFingerX = null;
+let smoothFingerY = null;
+let fingerMovementX = 0;
+let fingerMovementY = 0;
+
+let lastVideoTime = -1;
+let lastDetectionTimestamp = 0;
+
+let snake = [{ x: 10 * box, y: 10 * box }];
+let direction = "RIGHT";
+let directionQueue = [];
+let food = null;
 
 let score = 0;
-
-let highScore =
-    localStorage.getItem("highScore") || 0;
-
-document.getElementById("highScore").textContent =
-    highScore;
+let highScore = getStoredHighScore();
+highScoreEl.textContent = highScore;
 
 let gameOver = false;
+let gameWon = false;
+let gameOverRendered = false;
 
- 
+function getStoredHighScore() {
+    try {
+        const stored = Number(localStorage.getItem("highScore"));
+        return Number.isFinite(stored) && stored > 0 ? stored : 0;
+    } catch {
+        return 0;
+    }
+}
 
-const restartBtn =
-    document.getElementById("restartBtn");
+function saveHighScore(value) {
+    try {
+        localStorage.setItem("highScore", String(value));
+    } catch {
+        // Ignore storage errors in restricted browsing contexts.
+    }
+}
 
-restartBtn.addEventListener(
-    "click",
-    restartGame
-);
+function resetFingerTracking() {
+    anchorFingerX = null;
+    anchorFingerY = null;
+    smoothFingerX = null;
+    smoothFingerY = null;
+    fingerMovementX = 0;
+    fingerMovementY = 0;
+}
 
+function queueDirection(nextDir) {
+    if (gameOver || !OPPOSITE_DIRECTION[nextDir]) {
+        return false;
+    }
 
-document.addEventListener(
-    "keydown",
-    changeDirection
-);
+    const lastScheduled =
+        directionQueue.length > 0
+            ? directionQueue[directionQueue.length - 1]
+            : direction;
+
+    if (
+        nextDir === lastScheduled ||
+        OPPOSITE_DIRECTION[nextDir] === lastScheduled
+    ) {
+        return false;
+    }
+
+    if (directionQueue.length >= 2) {
+        return false;
+    }
+
+    directionQueue.push(nextDir);
+    return true;
+}
+
+restartBtn.addEventListener("click", restartGame);
+document.addEventListener("keydown", changeDirection);
 
 function changeDirection(event) {
-
     const key = event.key;
 
     if (
-        key === "ArrowUp" &&
-        direction !== "DOWN"
+        key === "ArrowUp" ||
+        key === "ArrowDown" ||
+        key === "ArrowLeft" ||
+        key === "ArrowRight"
     ) {
-        direction = "UP";
+        event.preventDefault();
     }
 
-    if (
-        key === "ArrowDown" &&
-        direction !== "UP"
-    ) {
-        direction = "DOWN";
+    if (gameOver && (key === "Enter" || key === " ")) {
+        if (document.activeElement !== restartBtn) {
+            event.preventDefault();
+            restartGame();
+        }
+        return;
     }
 
-    if (
-        key === "ArrowLeft" &&
-        direction !== "RIGHT"
-    ) {
-        direction = "LEFT";
-    }
+    const keyMap = {
+        ArrowUp: "UP",
+        w: "UP",
+        W: "UP",
+        ArrowDown: "DOWN",
+        s: "DOWN",
+        S: "DOWN",
+        ArrowLeft: "LEFT",
+        a: "LEFT",
+        A: "LEFT",
+        ArrowRight: "RIGHT",
+        d: "RIGHT",
+        D: "RIGHT"
+    };
 
-    if (
-        key === "ArrowRight" &&
-        direction !== "LEFT"
-    ) {
-        direction = "RIGHT";
+    const requested = keyMap[key];
+    if (requested) {
+        queueDirection(requested);
     }
 }
-
 
 function drawSnake() {
+    for (let i = snake.length - 1; i >= 0; i--) {
+        const segment = snake[i];
+        const isHead = i === 0;
 
-    snake.forEach(segment => {
-
-        ctx.fillStyle = "#00ff66";
-
-        ctx.fillRect(
-            segment.x,
-            segment.y,
-            box,
-            box
-        );
+        ctx.fillStyle = isHead ? "#00ff66" : "#00cc52";
+        ctx.fillRect(segment.x, segment.y, box, box);
 
         ctx.strokeStyle = "#111";
-
-        ctx.strokeRect(
-            segment.x,
-            segment.y,
-            box,
-            box
-        );
-
-    });
+        ctx.lineWidth = 1;
+        ctx.strokeRect(segment.x, segment.y, box, box);
+    }
 }
 
-
 function drawFood() {
+    if (!food) {
+        return;
+    }
 
     ctx.fillStyle = "red";
-
     ctx.beginPath();
-
     ctx.arc(
         food.x + box / 2,
         food.y + box / 2,
@@ -136,120 +191,96 @@ function drawFood() {
         0,
         Math.PI * 2
     );
-
     ctx.fill();
 }
 
 function drawGameOver() {
+    ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.fillStyle =
-        "rgba(0,0,0,0.7)";
-
-    ctx.fillRect(
-        0,
-        0,
-        canvas.width,
-        canvas.height
-    );
-
-    ctx.fillStyle = "white";
-
+    ctx.fillStyle = gameWon ? "#00ff66" : "white";
     ctx.font = "50px Arial";
-
     ctx.textAlign = "center";
-
     ctx.fillText(
-        "GAME OVER",
+        gameWon ? "YOU WIN!" : "GAME OVER",
         canvas.width / 2,
         canvas.height / 2
     );
 
+    ctx.fillStyle = "white";
     ctx.font = "30px Arial";
-
     ctx.fillText(
         "Score : " + score,
         canvas.width / 2,
         canvas.height / 2 + 50
     );
+
+    ctx.fillStyle = "#bbbbbb";
+    ctx.font = "18px Arial";
+    ctx.fillText(
+        "Press Space / Enter or click Restart",
+        canvas.width / 2,
+        canvas.height / 2 + 90
+    );
+}
+
+function renderBoard() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawFood();
+    drawSnake();
 }
 
 function generateFood() {
+    const occupied = new Set(snake.map((seg) => `${seg.x},${seg.y}`));
+    const available = [];
 
-    let validPosition = false;
-
-    while (!validPosition) {
-
-        validPosition = true;
-
-        food = {
-
-            x:
-                Math.floor(
-                    Math.random() * columns
-                ) * box,
-
-            y:
-                Math.floor(
-                    Math.random() * rows
-                ) * box
-        };
-
-
-        for (
-            let i = 0;
-            i < snake.length;
-            i++
-        ) {
-
-            if (
-                snake[i].x === food.x &&
-                snake[i].y === food.y
-            ) {
-
-                validPosition = false;
-
-                break;
+    for (let col = 0; col < columns; col++) {
+        for (let row = 0; row < rows; row++) {
+            const x = col * box;
+            const y = row * box;
+            if (!occupied.has(`${x},${y}`)) {
+                available.push({ x, y });
             }
         }
     }
+
+    if (available.length === 0) {
+        food = null;
+        gameWon = true;
+        gameOver = true;
+        return false;
+    }
+
+    food = available[Math.floor(Math.random() * available.length)];
+    return true;
 }
 
 function restartGame() {
-
-    snake = [
-        { x: 10 * box, y: 10 * box }
-    ];
-
+    snake = [{ x: 10 * box, y: 10 * box }];
     direction = "RIGHT";
-
+    directionQueue = [];
     score = 0;
-
     gameOver = false;
+    gameWon = false;
+    gameOverRendered = false;
 
+    anchorFingerX = smoothFingerX;
+    anchorFingerY = smoothFingerY;
     fingerMovementX = 0;
     fingerMovementY = 0;
 
-    document.getElementById(
-        "score"
-    ).textContent = score;
+    scoreEl.textContent = score;
+    gestureDirectionEl.textContent = handDetected ? direction : "Ready";
 
     generateFood();
+    renderBoard();
 }
 
+function checkSelfCollision(head, ignoreTail) {
+    const limit = ignoreTail ? snake.length - 1 : snake.length;
 
-function checkSelfCollision(head) {
-
-    for (
-        let i = 1;
-        i < snake.length;
-        i++
-    ) {
-
-        if (
-            snake[i].x === head.x &&
-            snake[i].y === head.y
-        ) {
-
+    for (let i = 0; i < limit; i++) {
+        if (snake[i].x === head.x && snake[i].y === head.y) {
             return true;
         }
     }
@@ -257,345 +288,274 @@ function checkSelfCollision(head) {
     return false;
 }
 
-
 function applyFingerMovement() {
+    const movementThreshold = 0.045;
+    const absX = Math.abs(fingerMovementX);
+    const absY = Math.abs(fingerMovementY);
 
-    const movementThreshold = 0.018;
-
-    if (
-        Math.abs(fingerMovementX) >
-        movementThreshold &&
-        Math.abs(fingerMovementX) >
-        Math.abs(fingerMovementY)
-    ) {
-
-        if (fingerMovementX > 0) {
-
-            if (direction !== "LEFT") {
-                direction = "RIGHT";
-            }
-
-        } else {
-
-            if (direction !== "RIGHT") {
-                direction = "LEFT";
-            }
-        }
-
-
-        document.getElementById(
-            "gestureDirection"
-        ).textContent =
-            direction;
-
-        fingerMovementX = 0;
-        fingerMovementY = 0;
-
+    if (absX < movementThreshold && absY < movementThreshold) {
         return;
     }
 
-    if (
-        Math.abs(fingerMovementY) >
-        movementThreshold &&
-        Math.abs(fingerMovementY) >
-        Math.abs(fingerMovementX)
-    ) {
+    const requestedDirection =
+        absX >= absY
+            ? fingerMovementX > 0
+                ? "RIGHT"
+                : "LEFT"
+            : fingerMovementY > 0
+              ? "DOWN"
+              : "UP";
 
-        if (fingerMovementY > 0) {
+    const accepted = queueDirection(requestedDirection);
 
-            if (direction !== "UP") {
-                direction = "DOWN";
-            }
-
-        } else {
-
-            if (direction !== "DOWN") {
-                direction = "UP";
-            }
-        }
-
-
-        document.getElementById(
-            "gestureDirection"
-        ).textContent =
-            direction;
-
-        fingerMovementX = 0;
-        fingerMovementY = 0;
+    if (accepted) {
+        gestureDirectionEl.textContent = requestedDirection;
+    } else if (!gameOver) {
+        gestureDirectionEl.textContent =
+            requestedDirection === direction
+                ? requestedDirection
+                : `Blocked (${direction})`;
     }
+
+    anchorFingerX = smoothFingerX;
+    anchorFingerY = smoothFingerY;
+    fingerMovementX = 0;
+    fingerMovementY = 0;
 }
 
 function moveSnake() {
-
     applyFingerMovement();
 
+    if (directionQueue.length > 0) {
+        direction = directionQueue.shift();
+    }
 
     let headX = snake[0].x;
     let headY = snake[0].y;
 
     if (direction === "RIGHT") {
         headX += box;
-    }
-
-    else if (direction === "LEFT") {
+    } else if (direction === "LEFT") {
         headX -= box;
-    }
-
-    else if (direction === "UP") {
+    } else if (direction === "UP") {
         headY -= box;
-    }
-
-    else if (direction === "DOWN") {
+    } else if (direction === "DOWN") {
         headY += box;
     }
 
     if (
         headX < 0 ||
         headY < 0 ||
-        headX >= canvas.width ||
-        headY >= canvas.height
+        headX >= boardWidth ||
+        headY >= boardHeight
     ) {
-
         gameOver = true;
         return;
     }
 
+    const willEat = food !== null && headX === food.x && headY === food.y;
+    const newHead = { x: headX, y: headY };
 
-    const newHead = {
-        x: headX,
-        y: headY
-    };
-
-    if (checkSelfCollision(newHead)) {
-
+    if (checkSelfCollision(newHead, !willEat)) {
         gameOver = true;
         return;
     }
 
     snake.unshift(newHead);
 
-    if (
-        headX === food.x &&
-        headY === food.y
-    ) {
-
+    if (willEat) {
         score++;
-
-        document.getElementById(
-            "score"
-        ).textContent = score;
-
+        scoreEl.textContent = score;
 
         if (score > highScore) {
-
             highScore = score;
-
-            localStorage.setItem(
-                "highScore",
-                highScore
-            );
-
-            document.getElementById(
-                "highScore"
-            ).textContent = highScore;
+            saveHighScore(highScore);
+            highScoreEl.textContent = highScore;
         }
 
-
         generateFood();
-
-    }
-
-    else {
-
+    } else {
         snake.pop();
     }
 }
 
 function gameLoop() {
-
     if (gameOver) {
-
-        drawGameOver();
-
+        if (!gameOverRendered) {
+            renderBoard();
+            drawGameOver();
+            gameOverRendered = true;
+        }
         return;
     }
-
-
-    ctx.clearRect(
-        0,
-        0,
-        canvas.width,
-        canvas.height
-    );
-
 
     moveSnake();
-
+    renderBoard();
 
     if (gameOver) {
-
         drawGameOver();
+        gameOverRendered = true;
+    }
+}
 
+generateFood();
+renderBoard();
+setInterval(gameLoop, gameSpeed);
+
+function syncHandCanvasSize() {
+    if (
+        video.videoWidth > 0 &&
+        video.videoHeight > 0 &&
+        (handCanvas.width !== video.videoWidth ||
+            handCanvas.height !== video.videoHeight)
+    ) {
+        handCanvas.width = video.videoWidth;
+        handCanvas.height = video.videoHeight;
+    }
+}
+
+function startDetectionLoop() {
+    if (!aiReady || !cameraReady || detectionLoopRunning) {
         return;
     }
 
-
-    drawFood();
-
-    drawSnake();
+    detectionLoopRunning = true;
+    requestAnimationFrame(detectHands);
 }
 
-
-generateFood();
-
-setInterval(
-    gameLoop,
-    gameSpeed
-);
-
-const video =
-    document.getElementById("webcam");
-
-const handCanvas =
-    document.getElementById("handCanvas");
-
-const handCtx =
-    handCanvas.getContext("2d");
-
-
 async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        cameraStatusEl.textContent = "Not Supported ❌";
+        handStatusEl.textContent = "Unavailable";
+        return;
+    }
 
     try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: true
+        });
 
-        const stream =
-            await navigator.mediaDevices
-                .getUserMedia({
-                    video: true
-                });
-
+        const metadataLoaded = new Promise((resolve) => {
+            video.onloadedmetadata = () => {
+                syncHandCanvasSize();
+                resolve();
+            };
+        });
 
         video.srcObject = stream;
 
-
-        await new Promise(resolve => {
-
-            video.onloadedmetadata =
-                () => {
-
-                    handCanvas.width =
-                        video.videoWidth;
-
-                    handCanvas.height =
-                        video.videoHeight;
-
-                    resolve();
-                };
-        });
-
+        if (video.readyState >= 1) {
+            syncHandCanvasSize();
+        } else {
+            await metadataLoaded;
+        }
 
         await video.play();
 
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+            videoTrack.addEventListener("ended", () => {
+                cameraReady = false;
+                detectionLoopRunning = false;
+                handDetected = false;
+                cameraStatusEl.textContent = "Disconnected ❌";
+                handStatusEl.textContent = "Unavailable";
+                modeEl.textContent = "Keyboard";
+                gestureDirectionEl.textContent = "None";
+                resetFingerTracking();
+                handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+            });
+        }
 
-        document.getElementById(
-            "cameraStatus"
-        ).textContent =
-            "Connected ✅";
-
-
-        document.getElementById(
-            "handStatus"
-        ).textContent =
-            "Waiting...";
-
-
-        document.getElementById(
-            "gestureDirection"
-        ).textContent =
-            "Ready";
-
-    }
-
-    catch (error) {
-
-        console.error(
-            "Camera error:",
-            error
-        );
-
-
-        document.getElementById(
-            "cameraStatus"
-        ).textContent =
-            "Camera Denied ❌";
+        cameraReady = true;
+        cameraStatusEl.textContent = "Connected ✅";
+        handStatusEl.textContent = aiReady ? "Waiting..." : "Loading AI...";
+        gestureDirectionEl.textContent = "Ready";
+        startDetectionLoop();
+    } catch (error) {
+        console.error("Camera error:", error);
+        cameraReady = false;
+        detectionLoopRunning = false;
+        cameraStatusEl.textContent = "Camera Denied ❌";
+        handStatusEl.textContent = "Unavailable";
+        modeEl.textContent = "Keyboard";
     }
 }
-
-
-startCamera();
 
 async function initializeHandLandmarker() {
-
     try {
+        const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
 
-        const vision =
-            await FilesetResolver.forVisionTasks(
-                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm"
-            );
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: {
+                modelAssetPath: HAND_MODEL_URL
+            },
+            runningMode: "VIDEO",
+            numHands: 1
+        });
 
+        drawingUtils = new DrawingUtils(handCtx);
+        aiReady = true;
 
-        handLandmarker =
-            await HandLandmarker.createFromOptions(
-                vision,
-                {
+        if (cameraReady) {
+            handStatusEl.textContent = "Waiting...";
+        }
 
-                    baseOptions: {
-
-                        modelAssetPath:
-                            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
-                    },
-
-
-                    runningMode: "VIDEO",
-
-                    numHands: 1
-                }
-            );
-
-
-        drawingUtils =
-            new DrawingUtils(handCtx);
-
-
-        console.log(
-            "✅ Hand Landmarker Loaded"
-        );
-
-
-        detectHands();
-
-    }
-
-    catch (error) {
-
-        console.error(
-            "Hand Landmarker error:",
-            error
-        );
+        console.log("✅ Hand Landmarker Loaded");
+        startDetectionLoop();
+    } catch (error) {
+        console.error("Hand Landmarker error:", error);
+        aiReady = false;
+        detectionLoopRunning = false;
+        if (cameraReady) {
+            handStatusEl.textContent = "AI Load Error ❌";
+        }
+        modeEl.textContent = "Keyboard";
     }
 }
 
+function drawHandFeedback(landmarks) {
+    if (drawingUtils) {
+        drawingUtils.drawConnectors(
+            landmarks,
+            HandLandmarker.HAND_CONNECTIONS,
+            {
+                color: "rgba(0, 255, 102, 0.45)",
+                lineWidth: 2
+            }
+        );
 
-initializeHandLandmarker();
+        drawingUtils.drawLandmarks(landmarks, {
+            color: "rgba(255, 255, 255, 0.6)",
+            radius: 2.5
+        });
+    }
 
+    const targetX = smoothFingerX * handCanvas.width;
+    const targetY = smoothFingerY * handCanvas.height;
 
-async function detectHands() {
+    handCtx.beginPath();
+    handCtx.arc(targetX, targetY, 10, 0, Math.PI * 2);
+    handCtx.fillStyle = "#00FF66";
+    handCtx.fill();
 
-    if (!handLandmarker) {
-        requestAnimationFrame(detectHands);
+    handCtx.beginPath();
+    handCtx.arc(targetX, targetY, 14, 0, Math.PI * 2);
+    handCtx.strokeStyle = "white";
+    handCtx.lineWidth = 3;
+    handCtx.stroke();
+}
+
+function detectHands() {
+    if (!handLandmarker || !cameraReady) {
+        detectionLoopRunning = false;
         return;
     }
 
     if (
+        !video.srcObject ||
+        video.paused ||
+        video.ended ||
         video.readyState < 2 ||
         video.videoWidth === 0 ||
         video.videoHeight === 0
@@ -603,148 +563,69 @@ async function detectHands() {
         requestAnimationFrame(detectHands);
         return;
     }
-    const results =
-        handLandmarker.detectForVideo(
-            video,
-            performance.now()
-        );
-    handCtx.clearRect(
-        0,
-        0,
-        handCanvas.width,
-        handCanvas.height
-    );
 
-    if (results.landmarks.length > 0) {
+    syncHandCanvasSize();
 
-        document.getElementById(
-            "handStatus"
-        ).textContent = "Detected ✅";
+    if (video.currentTime === lastVideoTime) {
+        requestAnimationFrame(detectHands);
+        return;
+    }
+    lastVideoTime = video.currentTime;
 
-        document.getElementById(
-            "mode"
-        ).textContent = "Gesture";
+    const now = performance.now();
+    const timestamp =
+        now > lastDetectionTimestamp ? now : lastDetectionTimestamp + 1;
+    lastDetectionTimestamp = timestamp;
 
-        const landmarks = results.landmarks[0];
+    try {
+        const results = handLandmarker.detectForVideo(video, timestamp);
 
-        const indexFinger = landmarks[8];
+        handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
 
-        const rawX = indexFinger.x;
-        const rawY = indexFinger.y;
+        if (results.landmarks && results.landmarks.length > 0) {
+            handDetected = true;
+            handStatusEl.textContent = "Detected ✅";
+            modeEl.textContent = "Gesture";
 
-        if (smoothFingerX === null) {
+            const landmarks = results.landmarks[0];
+            const indexFinger = landmarks[8];
 
-            smoothFingerX = rawX;
-            smoothFingerY = rawY;
+            const rawX = indexFinger.x;
+            const rawY = indexFinger.y;
 
+            if (smoothFingerX === null) {
+                smoothFingerX = rawX;
+                smoothFingerY = rawY;
+                anchorFingerX = rawX;
+                anchorFingerY = rawY;
+            } else {
+                const smoothing = 0.35;
+                smoothFingerX += (rawX - smoothFingerX) * smoothing;
+                smoothFingerY += (rawY - smoothFingerY) * smoothing;
+            }
+
+            if (anchorFingerX !== null && anchorFingerY !== null) {
+                fingerMovementX = anchorFingerX - smoothFingerX;
+                fingerMovementY = smoothFingerY - anchorFingerY;
+                applyFingerMovement();
+            }
+
+            drawHandFeedback(landmarks);
         } else {
-
-            const smoothing = 0.25;
-
-            smoothFingerX =
-                smoothFingerX +
-                (rawX - smoothFingerX) *
-                smoothing;
-
-            smoothFingerY =
-                smoothFingerY +
-                (rawY - smoothFingerY) *
-                smoothing;
-        }
-
-        if (
-            lastFingerX !== null &&
-            lastFingerY !== null
-        ) {
-
-            const dx =
-                lastFingerX - smoothFingerX;
-
-            const dy =
-                smoothFingerY - lastFingerY;
-
-            if (Math.abs(dx) > 0.008) {
-
-                fingerMovementX += dx;
-            }
-
-            if (Math.abs(dy) > 0.008) {
-
-                fingerMovementY += dy;
+            if (handDetected || handStatusEl.textContent !== "Not Detected") {
+                handDetected = false;
+                handStatusEl.textContent = "Not Detected";
+                modeEl.textContent = "Keyboard";
+                gestureDirectionEl.textContent = "Ready";
+                resetFingerTracking();
             }
         }
-
-        lastFingerX = smoothFingerX;
-        lastFingerY = smoothFingerY;
-
-
-        const targetX =
-            smoothFingerX *
-            handCanvas.width;
-
-        const targetY =
-            smoothFingerY *
-            handCanvas.height;
-
-        handCtx.beginPath();
-
-        handCtx.arc(
-            targetX,
-            targetY,
-            10,
-            0,
-            Math.PI * 2
-        );
-
-        handCtx.fillStyle =
-            "#00FF66";
-
-        handCtx.fill();
-
-        handCtx.beginPath();
-
-        handCtx.arc(
-            targetX,
-            targetY,
-            14,
-            0,
-            Math.PI * 2
-        );
-
-        handCtx.strokeStyle =
-            "white";
-
-        handCtx.lineWidth = 3;
-
-        handCtx.stroke();
+    } catch (error) {
+        console.error("Hand detection error:", error);
     }
 
-    else {
-
-        document.getElementById(
-            "handStatus"
-        ).textContent = "Not Detected";
-
-        document.getElementById(
-            "mode"
-        ).textContent = "Keyboard";
-
-        document.getElementById(
-            "gestureDirection"
-        ).textContent = "Ready";
-
-        lastFingerX = null;
-        lastFingerY = null;
-
-        smoothFingerX = null;
-        smoothFingerY = null;
-
-        fingerMovementX = 0;
-        fingerMovementY = 0;
-    }
-
-
-    requestAnimationFrame(
-        detectHands
-    );
+    requestAnimationFrame(detectHands);
 }
+
+startCamera();
+initializeHandLandmarker();
